@@ -93,23 +93,53 @@ function renderLogin() {
 }
 
 function renderWho() {
+  const cur = localStorage.getItem('who') || ''
   view.innerHTML = `
     <div class="login">
-      <h1>あなたはどちらですか？</h1>
+      <h1>あなたの名前を入れてください</h1>
       <p>書いた人として、メモに残ります。あとから変えられます。</p>
-      <div class="who-pick">
-        <button class="btn" data-who="叶">叶</button>
-        <button class="btn" data-who="妻">妻</button>
-      </div>
+      <form class="card" id="whoForm">
+        <label class="field"><span>名前（20文字まで）</span><input name="name" required maxlength="20" value="${esc(cur)}" autocomplete="off" /></label>
+        <div id="whoErr"></div>
+        <div class="row">
+          ${cur ? '<button type="button" class="btn ghost" id="whoCancel">やめる</button>' : ''}
+          <button class="btn" type="submit">決める</button>
+        </div>
+      </form>
     </div>`
-  view.querySelectorAll('[data-who]').forEach((b) =>
-    b.addEventListener('click', () => {
-      state.who = b.dataset.who
-      localStorage.setItem('who', state.who)
-      render()
-      load()
-    }),
-  )
+  const finish = (name) => {
+    state.who = name
+    state.naming = false
+    localStorage.setItem('who', name)
+    render()
+    load()
+    setTimeout(() => {
+      if (state.msg && state.msg.type === 'info') {
+        state.msg = null
+        render()
+      }
+    }, 6000)
+  }
+  const cancel = document.getElementById('whoCancel')
+  if (cancel) cancel.addEventListener('click', () => finish(cur))
+  document.getElementById('whoForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const name = String(new FormData(e.target).get('name')).trim()
+    if (!name) return
+    // 別の端末でも同じ名前が使えるように、ログイン情報にも残す（失敗しても、この端末では使える）
+    const { error } = await sb.auth.updateUser({ data: { name } })
+    if (error) state.msg = { type: 'info', text: 'この端末には名前を保存しました（ほかの端末への保存はできませんでした）。' }
+    finish(name)
+  })
+}
+
+// ログイン情報に名前が残っていれば、この端末でも使う（名前を直している最中は上書きしない）
+function adoptNameFromSession(session) {
+  const m = session?.user?.user_metadata?.name
+  if (m && !state.who && !state.naming) {
+    state.who = m
+    localStorage.setItem('who', m)
+  }
 }
 
 function itemHtml(i) {
@@ -277,7 +307,7 @@ view.addEventListener('click', async (e) => {
   }
   if (act === 'who') {
     state.who = null
-    localStorage.removeItem('who')
+    state.naming = true
     return render()
   }
   const item = state.items.find((i) => i.id === t.dataset.id)
@@ -300,6 +330,7 @@ view.addEventListener('click', async (e) => {
 sb.auth.onAuthStateChange((_ev, session) => {
   const was = !!state.session
   state.session = session
+  adoptNameFromSession(session)
   if (session && !was) {
     render()
     load()
@@ -311,8 +342,9 @@ sb.auth.onAuthStateChange((_ev, session) => {
 })
 sb.auth.getSession().then(({ data }) => {
   state.session = data.session
+  adoptNameFromSession(data.session)
   render()
-  if (data.session) load()
+  if (data.session && state.who) load()
 })
 
 // 相手や Muse が足したものを、開いたまま・戻ったときに拾う
