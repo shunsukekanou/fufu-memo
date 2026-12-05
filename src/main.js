@@ -142,11 +142,11 @@ function adoptNameFromSession(session) {
   }
 }
 
-function itemHtml(i) {
+function itemHtml(i, inTree) {
   const meta = []
   if (i.kind === '買い物') {
     if (i.quantity) meta.push(esc(i.quantity))
-    if (i.place) meta.push(esc(i.place))
+    if (i.place && !inTree) meta.push(esc(i.place))
   } else if (i.kind === '予定') {
     if (i.starts_at) meta.push(fmtDate(i.starts_at))
     if (i.place) meta.push(esc(i.place))
@@ -159,6 +159,27 @@ function itemHtml(i) {
         ${meta.length ? `<div class="meta">${meta.join('　')}</div>` : ''}
       </button>
     </div>`
+}
+
+/* 買い物は、お店ごとにまとめて、ツリーのように並べる */
+const placeKey = (p) => String(p ?? '').normalize('NFKC').trim().toLowerCase()
+function shopGroups(list) {
+  const map = new Map()
+  // 古い順に見て、お店の並びと中の並びを安定させる（足したものは一番下に付く）
+  for (const i of [...list].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const k = placeKey(i.place)
+    if (!map.has(k)) map.set(k, { key: k, name: String(i.place ?? '').trim(), items: [] })
+    map.get(k).items.push(i)
+  }
+  const groups = [...map.values()]
+  // お店が決まっていないものは、最後にまとめる
+  return groups.filter((g) => g.key).concat(groups.filter((g) => !g.key))
+}
+function groupHtml(g) {
+  const head = g.key
+    ? `<button class="ghead" data-act="addto" data-place="${esc(g.name)}"><span class="gname">🏬 ${esc(g.name)}</span><span class="gadd">＋ ここに足す（${g.items.length}）</span></button>`
+    : `<div class="ghead plain"><span class="gname">お店を決めていないもの</span></div>`
+  return `<section class="group">${head}<div class="gkids">${g.items.map((i) => itemHtml(i, true)).join('')}</div></section>`
 }
 
 function renderMain() {
@@ -179,28 +200,28 @@ function renderMain() {
     <main class="list">
       ${!state.loaded ? '<div class="empty">読み込み中…</div>' : ''}
       ${state.loaded && !open.length ? `<div class="empty">${esc(state.tab)}は、いまありません。<br>右下の「＋」で足せます。</div>` : ''}
-      ${open.map(itemHtml).join('')}
+      ${state.tab === '買い物' ? shopGroups(open).map(groupHtml).join('') : open.map((i) => itemHtml(i)).join('')}
       ${done.length ? `<button class="btn ghost more" data-act="showdone">${state.showDone ? '済みを隠す' : `済み ${done.length}件を見る`}</button>` : ''}
-      ${state.showDone ? done.map(itemHtml).join('') : ''}
+      ${state.showDone ? done.map((i) => itemHtml(i)).join('') : ''}
     </main>
     <button class="fab" data-act="add" aria-label="追加">＋</button>`
 }
 
 /* ---------- 入力シート ---------- */
-function openSheet(item) {
+function openSheet(item, preset) {
   const editing = !!item
-  const kind = item ? item.kind : state.tab
+  const kind = item ? item.kind : preset ? preset.kind : state.tab
   sheetHost.innerHTML = `
     <div class="scrim" id="scrim">
       <form class="sheet" id="sheetForm">
-        <h2>${editing ? 'なおす' : '足す'}</h2>
+        <h2>${editing ? 'なおす' : preset?.place ? `${esc(preset.place)}に足す` : '足す'}</h2>
         <p class="lead">${editing ? `書いた人：${esc(item.author)}` : `書いた人：${esc(state.who)}`}</p>
         <div class="chips" id="kindChips">
           ${KINDS.map((k) => `<button type="button" class="chip ${k === kind ? 'on' : ''}" data-kind="${k}">${k}</button>`).join('')}
         </div>
         <label class="field"><span id="titleLabel"></span><input name="title" required maxlength="200" value="${esc(item?.title)}" autocomplete="off" /></label>
         <label class="field" id="fQty"><span>数（例：2個）</span><input name="quantity" maxlength="50" value="${esc(item?.quantity)}" autocomplete="off" /></label>
-        <label class="field" id="fPlace"><span id="placeLabel"></span><input name="place" maxlength="100" value="${esc(item?.place)}" autocomplete="off" /></label>
+        <label class="field" id="fPlace"><span id="placeLabel"></span><input name="place" maxlength="100" value="${esc(item ? item.place : preset?.place)}" autocomplete="off" /></label>
         <label class="field" id="fWhen"><span>日時</span><input name="starts_at" type="datetime-local" value="${toLocalInput(item?.starts_at)}" /></label>
         <div id="sheetErr"></div>
         <div class="row">
@@ -301,6 +322,7 @@ view.addEventListener('click', async (e) => {
   }
   const act = t.dataset.act
   if (act === 'add') return openSheet(null)
+  if (act === 'addto') return openSheet(null, { kind: '買い物', place: t.dataset.place })
   if (act === 'showdone') {
     state.showDone = !state.showDone
     return render()

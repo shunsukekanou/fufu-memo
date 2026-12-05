@@ -110,3 +110,15 @@ button { cursor: pointer; border: 0; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
 .who-pick { display: flex; gap: 12px; margin-top: 16px; }
 .who-pick .btn { flex: 1; min-height: 72px; font-size: 22px; }
+
+/* 買い物：お店ごとのツリー */
+.group { background: var(--note); border: 1px solid #ecd778; border-radius: 16px; padding: 6px; }
+.ghead {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left;
+  background: transparent; padding: 10px 10px; border-radius: 12px;
+}
+.ghead.plain { color: var(--sub); }
+.gname { font-weight: 800; font-size: 18px; overflow-wrap: anywhere; }
+.gadd { font-size: 13px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid var(--accent); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+button.ghead:hover .gadd, button.ghead:active .gadd { background: #eaf6f2; border-color: #3fb199; color: #3fb199; }
+.gkids { margin-left: 14px; padding-left: 10px; border-left: 3px solid #d6aa28; display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
