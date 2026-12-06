@@ -111,14 +111,44 @@ button { cursor: pointer; border: 0; }
 .who-pick { display: flex; gap: 12px; margin-top: 16px; }
 .who-pick .btn { flex: 1; min-height: 72px; font-size: 22px; }
 
-/* 買い物：お店ごとのツリー */
-.group { background: var(--note); border: 1px solid #ecd778; border-radius: 16px; padding: 6px; }
-.ghead {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left;
-  background: transparent; padding: 10px 10px; border-radius: 12px;
+/* 買い物：お店ごとの札（ふだんは小さく、押すと中が開く） */
+.group { background: var(--note); border: 1px solid #ecd778; border-radius: 16px; padding: 4px; }
+.group.alldone { background: #e4e2db; border-color: #cfccc0; }
+.group.alldone .gname, .group.alldone .gcount { color: #77776f; }
+.ghead { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 2px; }
+.ghead.plain { padding: 10px 10px; }
+.gtap {
+  flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+  background: transparent; padding: 6px 6px; border-radius: 12px;
 }
-.ghead.plain { color: var(--sub); }
+.gtap:hover, .gtap:active { background: rgba(255,255,255,.55); }
 .gname { font-weight: 800; font-size: 18px; overflow-wrap: anywhere; }
-.gadd { font-size: 13px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid var(--accent); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
-button.ghead:hover .gadd, button.ghead:active .gadd { background: #eaf6f2; border-color: #3fb199; color: #3fb199; }
-.gkids { margin-left: 14px; padding-left: 10px; border-left: 3px solid #d6aa28; display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+.gcount { font-size: 13px; color: var(--sub); }
+.gadd { font-size: 13px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid var(--accent); border-radius: 999px; padding: 6px 12px; white-space: nowrap; }
+.gadd:hover, .gadd:active { background: #eaf6f2; border-color: #3fb199; color: #3fb199; }
+.gchk { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 12px; background: transparent; display: grid; place-items: center; }
+.gchk span { width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--accent); background: #fff; display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 18px; }
+.gchk:hover span, .gchk:active span { background: #eaf6f2; border-color: #3fb199; }
+.gdel { flex: 0 0 auto; min-width: 44px; height: 44px; border-radius: 12px; background: transparent; color: var(--sub); font-size: 20px; font-weight: 700; padding: 0 8px; }
+.gdel:hover, .gdel:active { background: #fdeceb; color: #e0604f; }
+.gdel.armed { background: #fff; border: 2px solid var(--danger); color: var(--danger); font-size: 14px; font-weight: 800; }
+.gkids { margin: 2px 0 4px 14px; padding-left: 10px; border-left: 3px solid #d6aa28; display: flex; flex-direction: column; gap: 8px; }
+.group.alldone .gkids { border-left-color: #b9b6aa; }
+
+/* 並べ替えのつまみ */
+.grip {
+  flex: 0 0 44px; width: 44px; height: 48px; display: grid; place-items: center; align-self: center;
+  color: var(--sub); font-size: 24px; line-height: 1; border-radius: 12px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+}
+.grip:hover, .grip:active { background: #eaf6f2; color: var(--accent); }
+.item { transition: transform .15s ease; position: relative; }
+.item.dragging { transition: none; z-index: 5; box-shadow: 0 8px 22px rgba(0,0,0,.25); border-color: var(--accent); }
+.sortdate { align-self: flex-end; }
+.group { transition: transform .15s ease; position: relative; }
+.group.dragging { transition: none; z-index: 5; box-shadow: 0 8px 22px rgba(0,0,0,.25); border-color: var(--accent); }
+
+/* 買い物済み */
+.phead { margin: 14px 4px 0; font-size: 15px; color: var(--sub); font-weight: 700; }
+.pcard .gadd.back { color: var(--sub); border-color: #b9b6aa; }
+.plist { margin: 2px 8px 8px 22px; padding: 0 0 0 18px; color: #55554f; }
+.plist li { padding: 4px 0; overflow-wrap: anywhere; }

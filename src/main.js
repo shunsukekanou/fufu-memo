@@ -11,6 +11,9 @@ const state = {
   tab: localStorage.getItem('tab') || '買い物',
   items: [],
   showDone: false,
+  openGids: new Set(JSON.parse(localStorage.getItem('openGids') || '[]')), // 開いているお店の札
+  armedGid: null, // 「もう一度押すと削除」待ちのお店の札
+  dragging: false,
   loaded: false,
   msg: null, // { type: 'err'|'info', text }
   loginErr: '',
@@ -36,11 +39,8 @@ async function load() {
 }
 
 function itemsOf(kind, done) {
-  const list = state.items.filter((i) => i.kind === kind && i.done === done)
-  if (kind === '予定') {
-    return list.sort((a, b) => (a.starts_at || '9999').localeCompare(b.starts_at || '9999'))
-  }
-  return list
+  // 並びは、指で決めた順（sort_order）。小さいほど上
+  return state.items.filter((i) => i.kind === kind && i.done === done).sort((a, b) => a.sort_order - b.sort_order)
 }
 
 function fmtDate(iso) {
@@ -158,33 +158,86 @@ function itemHtml(i, inTree) {
         <div class="title">${esc(i.title)}<span class="by">${esc(i.author)}</span></div>
         ${meta.length ? `<div class="meta">${meta.join('　')}</div>` : ''}
       </button>
+      ${i.done ? '' : `<div class="grip" data-grip="${i.id}" aria-label="つかんで動かすと、並びを変えられます" role="button">⠿</div>`}
     </div>`
 }
 
 /* 買い物は、お店ごとにまとめて、ツリーのように並べる */
 const placeKey = (p) => String(p ?? '').normalize('NFKC').trim().toLowerCase()
+const rankOf = (i) => i.shop_rank ?? Date.parse(i.created_at) / 1000
 function shopGroups(list) {
   const map = new Map()
-  // 古い順に見て、お店の並びと中の並びを安定させる（足したものは一番下に付く）
-  for (const i of [...list].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+  for (const i of list) {
     const k = placeKey(i.place)
-    if (!map.has(k)) map.set(k, { key: k, name: String(i.place ?? '').trim(), items: [] })
-    map.get(k).items.push(i)
+    if (!map.has(k)) map.set(k, { key: k, name: String(i.place ?? '').trim(), items: [], rank: rankOf(i) })
+    const g = map.get(k)
+    g.items.push(i)
+    g.rank = Math.min(g.rank, rankOf(i))
   }
-  const groups = [...map.values()]
-  // お店が決まっていないものは、最後にまとめる
+  // お店の並びは、指（またはMuse）で決めた順（shop_rank）。お店が決まっていないものは最後
+  const groups = [...map.values()].sort((x, y) => x.rank - y.rank)
   return groups.filter((g) => g.key).concat(groups.filter((g) => !g.key))
 }
+const gidOf = (g) => g.key || '_none'
 function groupHtml(g) {
-  const head = g.key
-    ? `<button class="ghead" data-act="addto" data-place="${esc(g.name)}"><span class="gname">🏬 ${esc(g.name)}</span><span class="gadd">＋ ここに足す（${g.items.length}）</span></button>`
-    : `<div class="ghead plain"><span class="gname">お店を決めていないもの</span></div>`
-  return `<section class="group">${head}<div class="gkids">${g.items.map((i) => itemHtml(i, true)).join('')}</div></section>`
+  const gid = gidOf(g)
+  const open = state.openGids.has(gid)
+  const armed = state.armedGid === gid
+  const name = g.key ? `🏬 ${esc(g.name)}` : 'お店を決めていないもの'
+  return `<section class="group ${open ? 'open' : ''}" ${g.key ? `data-gkey="${esc(g.key)}"` : ''}>
+    <div class="ghead">
+      ${g.key ? `<div class="grip" data-ggrip="${esc(g.key)}" role="button" aria-label="お店ごと、つかんで動かすと、お店の順番を変えられます">⠿</div>` : ''}
+      <button class="gtap" data-act="gtoggle" data-gid="${esc(gid)}" aria-expanded="${open}"><span class="gname">${name}</span><span class="gcount">残り${g.items.length}　${open ? '▾' : '▸'}</span></button>
+      <button class="gadd" data-act="addto" data-place="${esc(g.name)}">＋ ここに足す</button>
+      <button class="gchk" data-act="gcheck" data-gid="${esc(gid)}" aria-label="買い物済みにする"><span></span></button>
+      <button class="gdel ${armed ? 'armed' : ''}" data-act="gdel" data-gid="${esc(gid)}" aria-label="このお店を丸ごと消す">${armed ? '本当に消す？' : '✕'}</button>
+    </div>
+    ${open ? `<div class="gkids">${g.items.map((i) => itemHtml(i, true)).join('')}</div>` : ''}
+  </section>`
+}
+
+/* 買い物済み：お店と日にちごとの、灰色の札（開くと商品名だけのリスト） */
+const dayLabel = (iso) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`
+}
+const dayKey = (iso) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+}
+function purchasedGroups() {
+  const map = new Map()
+  for (const i of state.items) {
+    if (i.kind !== '買い物' || !i.done) continue
+    const at = i.bought_at || i.updated_at
+    const gid = `p|${placeKey(i.place)}|${dayKey(at)}`
+    if (!map.has(gid)) map.set(gid, { gid, name: String(i.place ?? '').trim(), at, items: [] })
+    const g = map.get(gid)
+    g.items.push(i)
+    if (at > g.at) g.at = at
+  }
+  const list = [...map.values()].sort((a, b) => b.at.localeCompare(a.at))
+  list.forEach((g) => g.items.sort((a, b) => a.sort_order - b.sort_order))
+  return list
+}
+function purchasedHtml(g) {
+  const open = state.openGids.has(g.gid)
+  const armed = state.armedGid === g.gid
+  return `<section class="group alldone pcard ${open ? 'open' : ''}">
+    <div class="ghead">
+      <button class="gtap" data-act="gtoggle" data-gid="${esc(g.gid)}" aria-expanded="${open}"><span class="gname">🏬 ${esc(g.name || 'お店なし')}　${dayLabel(g.at)}</span><span class="gcount">${g.items.length}品　${open ? '▾' : '▸'}</span></button>
+      <button class="gadd back" data-act="gback" data-gid="${esc(g.gid)}">戻す</button>
+      <button class="gdel ${armed ? 'armed' : ''}" data-act="gdel" data-gid="${esc(g.gid)}" aria-label="この買い物の記録を消す">${armed ? '本当に消す？' : '✕'}</button>
+    </div>
+    ${open ? `<ul class="plist">${g.items.map((i) => `<li>${esc(i.title)}</li>`).join('')}</ul>` : ''}
+  </section>`
 }
 
 function renderMain() {
+  const shop = state.tab === '買い物'
   const open = itemsOf(state.tab, false)
-  const done = itemsOf(state.tab, true)
+  const done = shop ? [] : itemsOf(state.tab, true)
+  const bought = shop ? purchasedGroups() : []
   const counts = Object.fromEntries(KINDS.map((k) => [k, itemsOf(k, false).length]))
   view.innerHTML = `
     <header class="top">
@@ -199,8 +252,10 @@ function renderMain() {
     ${state.msg ? `<div class="msg ${state.msg.type}">${esc(state.msg.text)}</div>` : ''}
     <main class="list">
       ${!state.loaded ? '<div class="empty">読み込み中…</div>' : ''}
-      ${state.loaded && !open.length ? `<div class="empty">${esc(state.tab)}は、いまありません。<br>右下の「＋」で足せます。</div>` : ''}
+      ${state.loaded && !open.length && !bought.length ? `<div class="empty">${esc(state.tab)}は、いまありません。<br>右下の「＋」で足せます。</div>` : ''}
+      ${state.tab === '予定' && open.length > 1 ? '<button class="btn ghost sortdate" data-act="sortdate">日付の順に並べ直す</button>' : ''}
       ${state.tab === '買い物' ? shopGroups(open).map(groupHtml).join('') : open.map((i) => itemHtml(i)).join('')}
+      ${bought.length ? `<h2 class="phead">買い物済み</h2>${bought.map(purchasedHtml).join('')}` : ''}
       ${done.length ? `<button class="btn ghost more" data-act="showdone">${state.showDone ? '済みを隠す' : `済み ${done.length}件を見る`}</button>` : ''}
       ${state.showDone ? done.map((i) => itemHtml(i)).join('') : ''}
     </main>
@@ -322,6 +377,22 @@ view.addEventListener('click', async (e) => {
   }
   const act = t.dataset.act
   if (act === 'add') return openSheet(null)
+  if (act === 'sortdate') return sortByDate()
+  if (act === 'gtoggle') {
+    const gid = t.dataset.gid
+    if (state.openGids.has(gid)) state.openGids.delete(gid)
+    else state.openGids.add(gid)
+    localStorage.setItem('openGids', JSON.stringify([...state.openGids]))
+    return render()
+  }
+  if (act === 'gcheck') {
+    return setDoneMany(shopItemsOf(t.dataset.gid).filter((i) => !i.done).map((i) => i.id), true)
+  }
+  if (act === 'gback') {
+    const g = purchasedGroups().find((x) => x.gid === t.dataset.gid)
+    return g && setDoneMany(g.items.map((i) => i.id), false)
+  }
+  if (act === 'gdel') return deleteShop(t.dataset.gid)
   if (act === 'addto') return openSheet(null, { kind: '買い物', place: t.dataset.place })
   if (act === 'showdone') {
     state.showDone = !state.showDone
@@ -348,6 +419,142 @@ view.addEventListener('click', async (e) => {
   }
 })
 
+/* ---------- お店の札ごとの操作 ---------- */
+const shopItemsOf = (gid) => state.items.filter((i) => i.kind === '買い物' && (placeKey(i.place) || '_none') === gid)
+async function setDoneMany(ids, val) {
+  state.items.forEach((i) => {
+    if (!ids.includes(i.id)) return
+    i.done = val
+    i.bought_at = val ? new Date().toISOString() : null
+  })
+  render()
+  const { error } = await sb.from('items').update({ done: val }).in('id', ids)
+  if (error) state.msg = { type: 'err', text: '済みの切り替えを保存できませんでした：' + error.message }
+  await load()
+}
+let armTimer
+async function deleteShop(gid) {
+  if (state.armedGid !== gid) {
+    state.armedGid = gid
+    clearTimeout(armTimer)
+    armTimer = setTimeout(() => {
+      state.armedGid = null
+      render()
+    }, 4000)
+    return render()
+  }
+  clearTimeout(armTimer)
+  state.armedGid = null
+  const ids = gid.startsWith('p|')
+    ? (purchasedGroups().find((x) => x.gid === gid)?.items ?? []).map((i) => i.id)
+    : shopItemsOf(gid).filter((i) => !i.done).map((i) => i.id)
+  state.items = state.items.filter((i) => !ids.includes(i.id))
+  render()
+  const { error } = await sb.from('items').delete().in('id', ids)
+  if (error) state.msg = { type: 'err', text: '削除できませんでした：' + error.message }
+  await load()
+}
+
+/* ---------- 指で並べ替え ---------- */
+async function saveOrder(updates) {
+  // updates: [{ids: [...], patch: {sort_order または shop_rank}}]
+  updates.forEach((u) => u.ids.forEach((id) => {
+    const it = state.items.find((x) => x.id === id)
+    if (it) Object.assign(it, u.patch)
+  }))
+  render()
+  const results = await Promise.all(updates.map((u) => sb.from('items').update(u.patch).in('id', u.ids)))
+  const err = results.find((r) => r.error)
+  if (err) state.msg = { type: 'err', text: '並びを保存できませんでした：' + err.error.message }
+  await load()
+}
+
+async function sortByDate() {
+  const list = itemsOf('予定', false)
+  const orders = list.map((i) => i.sort_order).sort((a, b) => a - b)
+  const byDate = [...list].sort((a, b) => (a.starts_at || '9999').localeCompare(b.starts_at || '9999'))
+  await saveOrder(byDate.map((i, n) => ({ ids: [i.id], patch: { sort_order: orders[n] } })))
+}
+
+let drag = null
+view.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('.grip')
+  if (!grip || drag) return
+  e.preventDefault()
+  const isGroup = grip.dataset.ggrip !== undefined
+  const el = grip.closest(isGroup ? '.group' : '.item')
+  const box = el.parentElement
+  const sibs = [...box.children].filter((c) => (isGroup ? c.dataset.gkey !== undefined : c.classList.contains('item') && !c.classList.contains('done')))
+  const idOf = (c) => (isGroup ? c.dataset.gkey : c.querySelector('.grip').dataset.grip)
+  const idx = sibs.indexOf(el)
+  const rects = sibs.map((c) => c.getBoundingClientRect())
+  drag = { isGroup, el, sibs, idOf, idx, target: idx, startY: e.clientY, startScroll: window.scrollY, rects, pid: e.pointerId, lastY: e.clientY, gap: isGroup ? 10 : 8 }
+  grip.setPointerCapture(e.pointerId)
+  el.classList.add('dragging')
+  state.dragging = true
+})
+function dragMove() {
+  const d = drag
+  if (!d) return
+  const dy = d.lastY - d.startY + (window.scrollY - d.startScroll)
+  d.el.style.transform = `translateY(${dy}px)`
+  const myR = d.rects[d.idx]
+  const center = myR.top + myR.height / 2 + dy
+  let target = d.idx
+  d.rects.forEach((r, j) => {
+    if (j === d.idx) return
+    const c = r.top + r.height / 2
+    if (j < d.idx && center < c) target = Math.min(target, j)
+    if (j > d.idx && center > c) target = Math.max(target, j)
+  })
+  d.target = target
+  const shift = myR.height + d.gap
+  d.sibs.forEach((c, j) => {
+    if (j === d.idx) return
+    let t = 0
+    if (j < d.idx && j >= target) t = shift
+    if (j > d.idx && j <= target) t = -shift
+    c.style.transform = t ? `translateY(${t}px)` : ''
+  })
+}
+view.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pid) return
+  drag.lastY = e.clientY
+  if (e.clientY < 90) window.scrollBy(0, -14)
+  else if (e.clientY > window.innerHeight - 90) window.scrollBy(0, 14)
+  dragMove()
+})
+async function dragEnd(commit) {
+  const d = drag
+  if (!d) return
+  drag = null
+  d.sibs.forEach((c) => (c.style.transform = ''))
+  d.el.classList.remove('dragging')
+  d.el.style.transform = ''
+  state.dragging = false
+  if (!commit || d.target === d.idx) return
+  const myId = d.idOf(d.el)
+  const order = d.sibs.map(d.idOf)
+  order.splice(d.idx, 1)
+  order.splice(d.target, 0, myId)
+  const k = order.indexOf(myId)
+  const mid = (prev, next) => (prev !== null && next !== null ? (prev + next) / 2 : prev !== null ? prev + 1 : next !== null ? next - 1 : 0)
+  if (d.isGroup) {
+    const groups = new Map(shopGroups(state.items.filter((i) => i.kind === '買い物')).map((g) => [g.key, g]))
+    const rank = (key) => groups.get(key).rank
+    const v = mid(k > 0 ? rank(order[k - 1]) : null, k < order.length - 1 ? rank(order[k + 1]) : null)
+    // 済みの札も含めて、そのお店の札すべてに同じ順番を付ける
+    const ids = state.items.filter((i) => i.kind === '買い物' && placeKey(i.place) === myId).map((i) => i.id)
+    await saveOrder([{ ids, patch: { shop_rank: v } }])
+  } else {
+    const val = (id) => state.items.find((x) => x.id === id).sort_order
+    const v = mid(k > 0 ? val(order[k - 1]) : null, k < order.length - 1 ? val(order[k + 1]) : null)
+    await saveOrder([{ ids: [myId], patch: { sort_order: v } }])
+  }
+}
+view.addEventListener('pointerup', (e) => drag && e.pointerId === drag.pid && dragEnd(true))
+view.addEventListener('pointercancel', (e) => drag && e.pointerId === drag.pid && dragEnd(false))
+
 /* ---------- 起動 ---------- */
 sb.auth.onAuthStateChange((_ev, session) => {
   const was = !!state.session
@@ -371,8 +578,8 @@ sb.auth.getSession().then(({ data }) => {
 
 // 相手や Muse が足したものを、開いたまま・戻ったときに拾う
 setInterval(() => {
-  if (state.session && state.who && !document.hidden && !sheetHost.innerHTML) load()
+  if (state.session && state.who && !document.hidden && !state.dragging && !sheetHost.innerHTML) load()
 }, 15000)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.session && state.who && !sheetHost.innerHTML) load()
+  if (!document.hidden && state.session && state.who && !state.dragging && !sheetHost.innerHTML) load()
 })
