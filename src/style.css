@@ -150,5 +150,9 @@ button { cursor: pointer; border: 0; }
 /* 買い物済み */
 .phead { margin: 14px 4px 0; font-size: 15px; color: var(--sub); font-weight: 700; }
 .pcard .gadd.back { color: var(--sub); border-color: #b9b6aa; }
-.plist { margin: 2px 8px 8px 22px; padding: 0 0 0 18px; color: #55554f; }
-.plist li { padding: 4px 0; overflow-wrap: anywhere; }
+.plist { margin: 2px 8px 8px 8px; padding: 0; list-style: none; color: #55554f; }
+.plist li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed #cfccc0; }
+.plist li:last-child { border-bottom: 0; }
+.ptitle { overflow-wrap: anywhere; }
+.iback { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid var(--accent); border-radius: 999px; padding: 6px 12px; white-space: nowrap; }
+.iback:hover, .iback:active { background: #eaf6f2; border-color: #3fb199; color: #3fb199; }

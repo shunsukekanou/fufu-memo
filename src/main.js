@@ -226,10 +226,9 @@ function purchasedHtml(g) {
   return `<section class="group alldone pcard ${open ? 'open' : ''}">
     <div class="ghead">
       <button class="gtap" data-act="gtoggle" data-gid="${esc(g.gid)}" aria-expanded="${open}"><span class="gname">🏬 ${esc(g.name || 'お店なし')}　${dayLabel(g.at)}</span><span class="gcount">${g.items.length}品　${open ? '▾' : '▸'}</span></button>
-      <button class="gadd back" data-act="gback" data-gid="${esc(g.gid)}">戻す</button>
       <button class="gdel ${armed ? 'armed' : ''}" data-act="gdel" data-gid="${esc(g.gid)}" aria-label="この買い物の記録を消す">${armed ? '本当に消す？' : '✕'}</button>
     </div>
-    ${open ? `<ul class="plist">${g.items.map((i) => `<li>${esc(i.title)}</li>`).join('')}</ul>` : ''}
+    ${open ? `<ul class="plist">${g.items.map((i) => `<li><span class="ptitle">${esc(i.title)}</span><button class="iback" data-act="iback" data-id="${i.id}">戻す</button></li>`).join('')}</ul>` : ''}
   </section>`
 }
 
@@ -388,6 +387,7 @@ view.addEventListener('click', async (e) => {
   if (act === 'gcheck') {
     return setDoneMany(shopItemsOf(t.dataset.gid).filter((i) => !i.done).map((i) => i.id), true)
   }
+  if (act === 'iback') return setDoneMany([t.dataset.id], false)
   if (act === 'gback') {
     const g = purchasedGroups().find((x) => x.gid === t.dataset.gid)
     return g && setDoneMany(g.items.map((i) => i.id), false)
