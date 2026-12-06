@@ -12,7 +12,8 @@ const state = {
   items: [],
   showDone: false,
   openGids: new Set(JSON.parse(localStorage.getItem('openGids') || '[]')), // 開いているお店の札
-  armedGid: null, // 「もう一度押すと削除」待ちのお店の札
+  armedGid: null,
+  armedItem: null, // 「もう一度押すと削除」待ちの品物 // 「もう一度押すと削除」待ちのお店の札
   dragging: false,
   loaded: false,
   msg: null, // { type: 'err'|'info', text }
@@ -158,6 +159,7 @@ function itemHtml(i, inTree) {
         <div class="title">${esc(i.title)}<span class="by">${esc(i.author)}</span></div>
         ${meta.length ? `<div class="meta">${meta.join('　')}</div>` : ''}
       </button>
+      ${inTree && !i.done ? `<button class="idel ${state.armedItem === i.id ? 'armed' : ''}" data-act="idel" data-id="${i.id}" aria-label="この品物を消す">${state.armedItem === i.id ? '本当に消す？' : '✕'}</button>` : ''}
       ${i.done ? '' : `<div class="grip" data-grip="${i.id}" aria-label="つかんで動かすと、並びを変えられます" role="button">⠿</div>`}
     </div>`
 }
@@ -387,6 +389,7 @@ view.addEventListener('click', async (e) => {
   if (act === 'gcheck') {
     return setDoneMany(shopItemsOf(t.dataset.gid).filter((i) => !i.done).map((i) => i.id), true)
   }
+  if (act === 'idel') return deleteItem(t.dataset.id)
   if (act === 'iback') return setDoneMany([t.dataset.id], false)
   if (act === 'gback') {
     const g = purchasedGroups().find((x) => x.gid === t.dataset.gid)
@@ -432,6 +435,26 @@ async function setDoneMany(ids, val) {
   if (error) state.msg = { type: 'err', text: '済みの切り替えを保存できませんでした：' + error.message }
   await load()
 }
+let armItemTimer
+async function deleteItem(id) {
+  if (state.armedItem !== id) {
+    state.armedItem = id
+    clearTimeout(armItemTimer)
+    armItemTimer = setTimeout(() => {
+      state.armedItem = null
+      render()
+    }, 4000)
+    return render()
+  }
+  clearTimeout(armItemTimer)
+  state.armedItem = null
+  state.items = state.items.filter((i) => i.id !== id)
+  render()
+  const { error } = await sb.from('items').delete().eq('id', id)
+  if (error) state.msg = { type: 'err', text: '削除できませんでした：' + error.message }
+  await load()
+}
+
 let armTimer
 async function deleteShop(gid) {
   if (state.armedGid !== gid) {

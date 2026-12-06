@@ -156,3 +156,8 @@ button { cursor: pointer; border: 0; }
 .ptitle { overflow-wrap: anywhere; }
 .iback { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--accent); background: #fff; border: 1px solid var(--accent); border-radius: 999px; padding: 6px 12px; white-space: nowrap; }
 .iback:hover, .iback:active { background: #eaf6f2; border-color: #3fb199; color: #3fb199; }
+
+/* 品物ごとの✕（2回押しで削除） */
+.idel { flex: 0 0 auto; align-self: center; min-width: 40px; height: 40px; border-radius: 12px; background: transparent; color: var(--sub); font-size: 18px; font-weight: 700; padding: 0 8px; }
+.idel:hover, .idel:active { background: #fdeceb; color: #e0604f; }
+.idel.armed { background: #fff; border: 2px solid var(--danger); color: var(--danger); font-size: 13px; font-weight: 800; }
